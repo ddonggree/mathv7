@@ -1,0 +1,698 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>펜토미노 달력 — 오늘의 날짜 만들기</title>
+<style>
+  :root{
+    --ink:#23302a; --paper:#f6f1e7; --board:#ffffff;
+    --line:#ded7c6; --line-strong:#bcb29a;
+    --accent:#2f6b4f; --accent-dark:#1f5e44; --accent-soft:#e3efe7;
+    --blank:#ece6d8; --target:#ffd54a; --shadow:0 2px 10px rgba(35,48,42,.10);
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
+  html,body{margin:0; min-height:100%;}
+  body{
+    font-family:"Noto Sans KR","Malgun Gothic",sans-serif;
+    background:radial-gradient(circle at 12% 8%, #fbf8f1 0%, transparent 40%), var(--paper);
+    color:var(--ink); overflow-x:hidden; overflow-y:auto; user-select:none;
+    -webkit-overflow-scrolling:touch;
+  }
+  .wrap{min-height:100vh; display:flex; flex-direction:column; padding:14px 20px 12px;}
+  header{display:flex; align-items:center; gap:14px; flex-wrap:wrap; padding-bottom:10px;}
+  .brand{display:flex; align-items:baseline; gap:12px;}
+  header h1{font-size:clamp(19px,2.1vw,27px); margin:0; font-weight:800; letter-spacing:-.02em;}
+  header .sub{font-size:clamp(12px,1.25vw,15px); color:#736d5e;}
+  .status{margin-left:auto; display:flex; align-items:center; gap:10px;
+    font-size:clamp(14px,1.5vw,18px); font-weight:800; color:var(--accent-dark);
+    background:var(--accent-soft); padding:7px 16px; border-radius:999px; border:1.5px solid #bcdcc9;}
+  .stage{flex:1; display:flex; gap:22px; min-height:0;}
+  .board-area{flex:0 0 auto; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:12px;}
+  .board-shell{position:relative;}
+  svg{display:block;}
+  #board{border-radius:14px; background:var(--board); box-shadow:var(--shadow);}
+  .board-hint{font-size:12.5px; color:#857e6d;}
+  .side{flex:1; display:flex; flex-direction:column; gap:14px; min-width:0; min-height:0;}
+  .panel{background:#fff; border:1px solid var(--line); border-radius:14px; box-shadow:var(--shadow);}
+  .controls{padding:14px 16px; display:flex; flex-direction:column; gap:12px;}
+  .row{display:flex; gap:9px; align-items:center; flex-wrap:wrap;}
+  .row .label{font-size:13px; color:#736d5e; font-weight:800; min-width:64px;}
+  button,.seg{font-family:inherit; font-size:14px; font-weight:700; color:var(--ink);
+    border:1.4px solid var(--line-strong); background:#fff; padding:9px 14px; border-radius:10px;
+    cursor:pointer; transition:transform .05s, background .15s, border-color .15s, opacity .15s;}
+  button:active{transform:translateY(1px);}
+  button:disabled{opacity:.4; cursor:default;}
+  button.primary{background:var(--accent); color:#fff; border-color:var(--accent);}
+  button.primary:hover{background:var(--accent-dark);}
+  .seg-group{display:inline-flex; border-radius:10px; overflow:hidden; border:1.4px solid var(--line-strong);}
+  .seg-group .seg{border:none; border-right:1.4px solid var(--line); border-radius:0;}
+  .seg-group .seg:last-child{border-right:none;}
+  .seg-group .seg.on{background:var(--accent); color:#fff;}
+  .date-grid{display:grid; grid-template-columns:repeat(8,1fr); gap:5px;}
+  .date-grid button{padding:7px 0; font-size:13px; border-radius:8px; border-color:var(--line); font-weight:600;}
+  .date-grid button:hover{border-color:var(--accent);}
+  .date-grid button.today{border-color:var(--accent); color:var(--accent-dark);}
+  .date-grid button.on{background:var(--target); border-color:#c9a400; color:#5a4a00;}
+  .hint{font-size:12px; color:#8c8675; line-height:1.5;}
+  .tray-wrap{flex:1; min-height:0; padding:12px 14px; display:flex; flex-direction:column;}
+  .tray-title{font-size:13px; color:#736d5e; font-weight:800; margin-bottom:8px;}
+  .tray{flex:1; position:relative; overflow:visible;}
+  .piece{position:absolute; cursor:grab; filter:drop-shadow(0 2px 3px rgba(0,0,0,.18)); transition:filter .12s; touch-action:none;}
+  .piece.dragging{cursor:grabbing; filter:drop-shadow(0 7px 12px rgba(0,0,0,.3)); z-index:60;}
+  .piece.selected .pc-edge{stroke:#111;}
+  .piece.locked{cursor:default; opacity:.96;}
+  .piece.locked .pc-edge{stroke:#1a1a1a; stroke-dasharray:5 3;}
+  .toast{position:fixed; left:50%; top:16%; transform:translateX(-50%) scale(.9);
+    background:var(--accent); color:#fff; padding:16px 32px; border-radius:16px;
+    font-size:23px; font-weight:800; opacity:0; pointer-events:none;
+    transition:opacity .25s, transform .25s; box-shadow:0 10px 28px rgba(0,0,0,.25); z-index:200;}
+  .toast.show{opacity:1; transform:translateX(-50%) scale(1);}
+  .toast.warn{background:#c47a28;}
+  canvas.confetti{position:fixed; inset:0; pointer-events:none; z-index:150;}
+  /* 조각 위 떠다니는 미니 툴바 */
+  .mini-tools{
+    position:fixed; z-index:120; display:none; gap:4px;
+    padding:5px 6px; background:#fff; border:1.5px solid var(--line-strong);
+    border-radius:12px; box-shadow:0 6px 18px rgba(0,0,0,.22);
+  }
+  .mini-tools.show{display:flex;}
+  .mini-tools .mt-btn{
+    width:42px; height:42px; padding:0; font-size:21px; line-height:1;
+    border:1.4px solid var(--line); border-radius:9px; background:#fff;
+    display:flex; align-items:center; justify-content:center; font-weight:700;
+    color:var(--accent-dark);
+  }
+  .mini-tools .mt-btn:hover{background:var(--accent-soft); border-color:var(--accent);}
+  .mini-tools .mt-btn:active{transform:scale(.92);}
+  .mini-tools .mt-return{color:#b5563f; font-size:17px;}
+  .mini-tools .mt-return:hover{background:#fbe9e4; border-color:#d98b76;}
+  /* 작은 화살표 꼬리 */
+  .mini-tools::after{
+    content:""; position:absolute; left:50%; bottom:-7px; transform:translateX(-50%);
+    width:13px; height:13px; background:#fff; border-right:1.5px solid var(--line-strong);
+    border-bottom:1.5px solid var(--line-strong); rotate:45deg;
+  }
+  .credit{
+    position:fixed; right:14px; bottom:10px; z-index:90;
+    font-size:11.5px; color:#a39b88; font-weight:600; letter-spacing:.01em;
+    pointer-events:none;
+  }
+  /* 달력판 위 타이틀 띠 */
+  .board-title{
+    display:flex; align-items:center; gap:12px;
+    width:100%; padding:11px 18px; border-radius:13px;
+    background:linear-gradient(120deg, var(--accent) 0%, #3a7d5c 100%);
+    color:#fff; box-shadow:var(--shadow);
+  }
+  .board-title .bt-mark{font-size:24px; line-height:1; filter:drop-shadow(0 1px 1px rgba(0,0,0,.2));}
+  .board-title .bt-text{display:flex; flex-direction:column; gap:2px;}
+  .board-title .bt-name{font-size:clamp(15px,1.5vw,19px); font-weight:800; letter-spacing:-.01em;}
+  .board-title .bt-maker{font-size:clamp(11px,1.05vw,13px); font-weight:600; color:#d8ecdf;}
+  /* 시작 인트로 오버레이 */
+  .intro{
+    position:fixed; inset:0; z-index:300;
+    display:flex; flex-direction:column; align-items:center; justify-content:center; gap:18px;
+    background:radial-gradient(circle at 50% 38%, #3a7d5c 0%, #234e3a 60%, #1b3c2c 100%);
+    color:#fff; text-align:center;
+    transition:opacity .7s ease, visibility .7s;
+  }
+  .intro.hide{opacity:0; visibility:hidden;}
+  .intro .ico{font-size:64px; animation:pop .8s cubic-bezier(.2,1.3,.5,1) both;}
+  .intro h2{margin:0; font-size:clamp(26px,4vw,46px); font-weight:800; letter-spacing:-.02em;
+    animation:rise .7s .15s ease both;}
+  .intro .school{font-size:clamp(15px,1.8vw,21px); font-weight:700; color:#bfe3cd;
+    animation:rise .7s .3s ease both;}
+  .intro .maker{font-size:clamp(13px,1.4vw,16px); color:#9ecbb0; font-weight:600;
+    animation:rise .7s .45s ease both;}
+  .intro .tap{margin-top:10px; font-size:13px; color:#7fb398; animation:fade 1.2s 1s ease both;}
+  @keyframes pop{from{transform:scale(.3);opacity:0;}to{transform:scale(1);opacity:1;}}
+  @keyframes rise{from{transform:translateY(14px);opacity:0;}to{transform:translateY(0);opacity:1;}}
+  @keyframes fade{from{opacity:0;}to{opacity:1;}}
+  @media (prefers-reduced-motion:reduce){
+    .intro .ico,.intro h2,.intro .school,.intro .maker,.intro .tap{animation:none;}
+  }
+  @media (max-width:920px){.stage{flex-direction:column; gap:14px; overflow:visible;} .tray{min-height:160px;}}
+  /* 화면 높이가 부족한 기기(태블릿 가로 등): 콘텐츠를 자연 높이로 두고 페이지 스크롤 허용 */
+  @media (max-height:850px){
+    .wrap{height:auto; min-height:0;}
+    .stage{overflow:visible; min-height:0;}
+    .side{min-height:0;}
+    .tray-wrap{min-height:0;}
+    .tray{min-height:200px;}
+  }
+  /* 폭이 좁은 세로 태블릿: 세로로 쌓고 스크롤 */
+  @media (max-width:1100px){
+    .stage{flex-direction:column; gap:16px; overflow:visible;}
+    .board-area{align-self:center;}
+    .side{width:100%;}
+    .tray{min-height:220px;}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <h1>펜토미노 달력</h1>
+      <span class="sub">조각을 움직여 <b>오늘 날짜만</b> 남기고 모두 덮어 보세요</span>
+    </div>
+    <div class="status" id="status">목표 &nbsp;27일</div>
+  </header>
+  <div class="stage">
+    <div class="board-area">
+      <div class="board-title">
+        <span class="bt-mark">📅</span>
+        <div class="bt-text">
+          <div class="bt-name">오늘을 만드는 펜토미노 달력</div>
+          <div class="bt-maker">미산초 5학년 수학영재 · 박동철 선생님 제작</div>
+        </div>
+      </div>
+      <div class="board-shell"><svg id="board" xmlns="http://www.w3.org/2000/svg"></svg></div>
+      <div class="board-hint" id="board-hint">노란 칸이 <b>남겨야 할 날짜</b>예요 · 나머지 34칸을 6조각으로 덮으면 완성!</div>
+    </div>
+    <div class="side">
+      <div class="panel controls">
+        <div class="row">
+          <span class="label">놓기 방식</span>
+          <div class="seg-group" id="mode-group">
+            <button class="seg on" data-mode="snap">칸에 딱 맞추기</button>
+            <button class="seg" data-mode="free">자유롭게 놓기</button>
+          </div>
+          <span class="label" style="margin-left:14px;">조각 수</span>
+          <div class="seg-group" id="count-group">
+            <button class="seg on" data-count="7">7조각</button>
+            <button class="seg" data-count="12">12조각</button>
+          </div>
+          <button class="ghost" id="btn-reset" style="margin-left:auto;">조각 모두 처음으로</button>
+        </div>
+        <div class="row">
+          <span class="label">선택 조각</span>
+          <button id="btn-rotate" disabled>↻ 회전</button>
+          <button id="btn-flip" disabled>⇄ 뒤집기</button>
+          <button id="btn-return" disabled>트레이로 빼기</button>
+          <span class="hint" id="sel-hint">조각을 누르면 회전·뒤집기를 할 수 있어요 (회전은 더블클릭도 가능)</span>
+        </div>
+        <div class="row" style="align-items:flex-start;">
+          <span class="label">목표 날짜</span>
+          <div style="flex:1; min-width:240px;">
+            <div class="row" style="margin-bottom:7px;">
+              <button class="primary" id="btn-today">오늘(27일)로</button>
+              <button id="btn-check">완성 확인</button>
+            </div>
+            <div class="date-grid" id="date-grid"></div>
+          </div>
+        </div>
+        <div class="row" id="mission-row" style="border-top:1px dashed var(--line); padding-top:11px;">
+          <span class="label">미션 출제</span>
+          <button class="primary" id="btn-mission" style="background:#b5762b;border-color:#b5762b;">🎲 랜덤 미션 내기</button>
+          <button id="btn-mission-clear">미션 끄기</button>
+          <span class="hint" id="mission-hint">랜덤 날짜 + 힌트 2조각이 깔려요 · 모둠이 나머지 4조각을 완성</span>
+        </div>
+      </div>
+      <div class="panel tray-wrap">
+        <div class="tray-title">펜토미노 7조각 — 끌어다 달력판에 놓으세요 (6조각이면 충분해요)</div>
+        <div class="tray" id="tray"></div>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+<canvas class="confetti" id="confetti"></canvas>
+
+<div class="mini-tools" id="mini-tools">
+  <button class="mt-btn" data-act="rotL" title="왼쪽으로 회전">↺</button>
+  <button class="mt-btn" data-act="rotR" title="오른쪽으로 회전">↻</button>
+  <button class="mt-btn" data-act="flipH" title="좌우 뒤집기">⇆</button>
+  <button class="mt-btn" data-act="flipV" title="위아래 뒤집기">⇅</button>
+  <button class="mt-btn mt-return" data-act="return" title="트레이로 빼기">✕</button>
+</div>
+
+<div class="intro" id="intro">
+  <div class="ico">📅</div>
+  <h2>오늘을 만드는 펜토미노 달력</h2>
+  <div class="school">미산초등학교 5학년 수학영재</div>
+  <div class="maker">박동철 선생님 제작</div>
+  <div class="tap">화면을 누르면 시작합니다</div>
+</div>
+<script>
+"use strict";
+// 기본 7조각 (달력 퍼즐용 — 1~31 모든 날짜 해 검증 완료)
+const PIECES7={
+  L:{color:"#FFC93C", cells:[[0,0],[1,0],[2,0],[3,0],[3,1]]},
+  N:{color:"#54B473", cells:[[0,0],[1,0],[2,0],[2,1],[3,1]]},
+  P:{color:"#EF5B52", cells:[[0,0],[0,1],[1,0],[1,1],[2,0]]},
+  U:{color:"#4A90E2", cells:[[0,0],[0,1],[1,1],[2,0],[2,1]]},
+  V:{color:"#A86BE0", cells:[[0,0],[1,0],[2,0],[2,1],[2,2]]},
+  Y:{color:"#FF9966", cells:[[0,0],[1,0],[2,0],[3,0],[1,1]]},
+  Z:{color:"#34B3D4", cells:[[0,0],[0,1],[1,1],[2,1],[2,2]]},
+};
+// 펜토미노 12조각 전체 (심화: 12개 중 6개 골라 만들기)
+const PIECES12={
+  F:{color:"#E8995C", cells:[[0,1],[0,2],[1,0],[1,1],[2,1]]},
+  I:{color:"#7FCBA4", cells:[[0,0],[1,0],[2,0],[3,0],[4,0]]},
+  L:{color:"#FFC93C", cells:[[0,0],[1,0],[2,0],[3,0],[3,1]]},
+  N:{color:"#54B473", cells:[[0,0],[1,0],[2,0],[2,1],[3,1]]},
+  P:{color:"#EF5B52", cells:[[0,0],[0,1],[1,0],[1,1],[2,0]]},
+  T:{color:"#C77DBB", cells:[[0,0],[0,1],[0,2],[1,1],[2,1]]},
+  U:{color:"#4A90E2", cells:[[0,0],[0,1],[1,1],[2,0],[2,1]]},
+  V:{color:"#A86BE0", cells:[[0,0],[1,0],[2,0],[2,1],[2,2]]},
+  W:{color:"#E0707E", cells:[[0,0],[1,0],[1,1],[2,1],[2,2]]},
+  X:{color:"#6CC1B0", cells:[[0,1],[1,0],[1,1],[1,2],[2,1]]},
+  Y:{color:"#FF9966", cells:[[0,0],[1,0],[2,0],[3,0],[1,1]]},
+  Z:{color:"#34B3D4", cells:[[0,0],[0,1],[1,1],[2,1],[2,2]]},
+};
+const MISSIONS=[{"date":27,"hints":[{"name":"L","ori":[[0,0],[0,1],[0,2],[0,3],[1,0]],"row":0,"col":0},{"name":"Y","ori":[[0,1],[1,0],[1,1],[2,1],[3,1]],"row":0,"col":5}],"answer":{"L":{"ori":[[0,0],[0,1],[0,2],[0,3],[1,0]],"row":0,"col":0},"U":{"ori":[[0,0],[0,1],[1,0],[2,0],[2,1]],"row":0,"col":4},"Y":{"ori":[[0,1],[1,0],[1,1],[2,1],[3,1]],"row":0,"col":5},"N":{"ori":[[0,0],[1,0],[1,1],[2,1],[3,1]],"row":1,"col":1},"Z":{"ori":[[0,0],[0,1],[1,1],[2,1],[2,2]],"row":1,"col":2},"P":{"ori":[[0,0],[1,0],[1,1],[2,0],[2,1]],"row":2,"col":0}}},{"date":1,"hints":[{"name":"Y","ori":[[0,1],[1,0],[1,1],[2,1],[3,1]],"row":0,"col":5},{"name":"P","ori":[[0,1],[0,2],[1,0],[1,1],[1,2]],"row":3,"col":0}],"answer":{"N":{"ori":[[0,1],[0,2],[0,3],[1,0],[1,1]],"row":0,"col":0},"U":{"ori":[[0,0],[0,1],[1,0],[2,0],[2,1]],"row":0,"col":4},"Y":{"ori":[[0,1],[1,0],[1,1],[2,1],[3,1]],"row":0,"col":5},"Z":{"ori":[[0,2],[1,0],[1,1],[1,2],[2,0]],"row":1,"col":0},"V":{"ori":[[0,0],[1,0],[2,0],[2,1],[2,2]],"row":1,"col":3},"P":{"ori":[[0,1],[0,2],[1,0],[1,1],[1,2]],"row":3,"col":0}}},{"date":7,"hints":[{"name":"U","ori":[[0,0],[0,1],[1,0],[2,0],[2,1]],"row":0,"col":0},{"name":"P","ori":[[0,0],[0,1],[1,0],[1,1],[1,2]],"row":3,"col":0}],"answer":{"U":{"ori":[[0,0],[0,1],[1,0],[2,0],[2,1]],"row":0,"col":0},"Y":{"ori":[[0,1],[1,0],[1,1],[2,1],[3,1]],"row":0,"col":1},"Z":{"ori":[[0,0],[0,1],[1,1],[2,1],[2,2]],"row":0,"col":3},"N":{"ori":[[0,0],[1,0],[1,1],[2,1],[3,1]],"row":0,"col":5},"V":{"ori":[[0,0],[1,0],[2,0],[2,1],[2,2]],"row":1,"col":3},"P":{"ori":[[0,0],[0,1],[1,0],[1,1],[1,2]],"row":3,"col":0}}},{"date":15,"hints":[{"name":"U","ori":[[0,0],[0,1],[0,2],[1,0],[1,2]],"row":0,"col":0},{"name":"L","ori":[[0,0],[0,1],[0,2],[0,3],[1,0]],"row":0,"col":3}],"answer":{"U":{"ori":[[0,0],[0,1],[0,2],[1,0],[1,2]],"row":0,"col":0},"L":{"ori":[[0,0],[0,1],[0,2],[0,3],[1,0]],"row":0,"col":3},"P":{"ori":[[0,0],[0,1],[0,2],[1,1],[1,2]],"row":1,"col":4},"Y":{"ori":[[0,1],[1,0],[1,1],[1,2],[1,3]],"row":2,"col":3},"N":{"ori":[[0,1],[1,1],[2,0],[2,1],[3,0]],"row":1,"col":0},"Z":{"ori":[[0,1],[0,2],[1,1],[2,0],[2,1]],"row":2,"col":1}}},{"date":25,"hints":[{"name":"L","ori":[[0,0],[0,1],[0,2],[0,3],[1,0]],"row":0,"col":0},{"name":"U","ori":[[0,0],[0,1],[1,1],[2,0],[2,1]],"row":0,"col":5}],"answer":{"L":{"ori":[[0,0],[0,1],[0,2],[0,3],[1,0]],"row":0,"col":0},"Y":{"ori":[[0,2],[1,0],[1,1],[1,2],[1,3]],"row":0,"col":2},"U":{"ori":[[0,0],[0,1],[1,1],[2,0],[2,1]],"row":0,"col":5},"P":{"ori":[[0,1],[1,0],[1,1],[2,0],[2,1]],"row":1,"col":0},"N":{"ori":[[0,0],[0,1],[1,1],[1,2],[1,3]],"row":2,"col":3},"V":{"ori":[[0,2],[1,2],[2,0],[2,1],[2,2]],"row":2,"col":0}}},{"date":31,"hints":[{"name":"L","ori":[[0,0],[0,1],[1,1],[2,1],[3,1]],"row":0,"col":5},{"name":"U","ori":[[0,0],[0,1],[1,0],[2,0],[2,1]],"row":2,"col":0}],"answer":{"P":{"ori":[[0,0],[0,1],[1,0],[1,1],[1,2]],"row":0,"col":0},"Z":{"ori":[[0,0],[0,1],[1,1],[2,1],[2,2]],"row":0,"col":2},"N":{"ori":[[0,0],[1,0],[1,1],[2,1],[3,1]],"row":0,"col":4},"L":{"ori":[[0,0],[0,1],[1,1],[2,1],[3,1]],"row":0,"col":5},"U":{"ori":[[0,0],[0,1],[1,0],[2,0],[2,1]],"row":2,"col":0},"Y":{"ori":[[0,1],[1,0],[1,1],[1,2],[1,3]],"row":2,"col":1}}}];
+let missionMode=false;
+let pieceMode=7;                       // 7 또는 12
+let PIECES=PIECES7;                     // 현재 사용 중인 조각 세트
+let NAMES=Object.keys(PIECES);
+const ROWS=5,COLS=7;
+function cellDate(r,c){const i=r*COLS+c;return i<31?i+1:null;}
+let CELL=64,TRAY_CELL=30,targetDate=27,mode="snap",selected=null,won=false,recovered=false;
+const norm=cs=>{const mr=Math.min(...cs.map(c=>c[0])),mc=Math.min(...cs.map(c=>c[1]));return cs.map(c=>[c[0]-mr,c[1]-mc]);};
+const rotR=cs=>norm(cs.map(([r,c])=>[c,-r]));   // 오른쪽(시계) 회전
+const rotL=cs=>norm(cs.map(([r,c])=>[-c,r]));   // 왼쪽(반시계) 회전
+const flipH=cs=>norm(cs.map(([r,c])=>[r,-c]));  // 좌우 뒤집기
+const flipV=cs=>norm(cs.map(([r,c])=>[-r,c]));  // 위아래 뒤집기
+// 하위호환(기존 호출부)
+const rot=rotR, flp=flipH;
+const dim=cs=>({h:Math.max(...cs.map(c=>c[0]))+1,w:Math.max(...cs.map(c=>c[1]))+1});
+let pieces=[];const els={};
+function initPieces(){
+  // 기존 조각 DOM 제거(모드 전환 대비)
+  Object.keys(els).forEach(id=>{ if(els[id]){els[id].remove(); delete els[id];} });
+  PIECES = pieceMode===12 ? PIECES12 : PIECES7;
+  NAMES = Object.keys(PIECES);
+  pieces=NAMES.map(name=>({id:name,name,color:PIECES[name].color,cells:norm(PIECES[name].cells.map(c=>[...c])),x:0,y:0,placed:false,boardRow:null,boardCol:null,locked:false}));
+  recovered=false; drawBoard();
+  layoutTray();renderAll();
+}
+const boardSvg=document.getElementById("board");
+function drawBoard(){
+  const W=COLS*CELL,H=ROWS*CELL;
+  boardSvg.setAttribute("width",W);boardSvg.setAttribute("height",H);boardSvg.setAttribute("viewBox",`0 0 ${W} ${H}`);
+  let s=`<rect x="0" y="0" width="${W}" height="${H}" rx="14" fill="var(--board)"/>`;
+  for(let r=0;r<ROWS;r++)for(let c=0;c<COLS;c++){
+    const d=cellDate(r,c),x=c*CELL,y=r*CELL,blank=d===null,tgt=d===targetDate;
+    let fill=blank?"var(--blank)":"var(--board)",stroke="var(--line)",sw=1.3;
+    if(tgt){fill="#fff6d8";stroke="#e6b800";sw=4;}
+    s+=`<rect x="${x+1.5}" y="${y+1.5}" width="${CELL-3}" height="${CELL-3}" rx="7" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"/>`;
+    if(d!==null){
+      if(tgt && !recovered){
+        // 사라진 날짜: 숫자를 숨기고 옅은 물음표만 표시 (되찾기 전)
+        s+=`<text x="${x+CELL/2}" y="${y+CELL/2}" text-anchor="middle" dominant-baseline="central" font-size="${CELL*0.34}" fill="#e0c97a" font-weight="800" font-family="Noto Sans KR,sans-serif">?</text>`;
+      } else {
+        // 일반 날짜, 또는 되찾기 완료된 목표 날짜
+        s+=`<text x="${x+CELL/2}" y="${y+CELL/2}" text-anchor="middle" dominant-baseline="central" font-size="${CELL*0.3}" fill="${tgt?'#9a7b00':'#a7a18f'}" font-weight="${tgt?'800':'600'}" font-family="Noto Sans KR,sans-serif">${d}</text>`;
+      }
+    }
+  }
+  boardSvg.innerHTML=s;
+}
+function svgMarkup(p,cell){
+  const {h,w}=dim(p.cells),W=w*cell,H=h*cell;
+  const cs=new Set(p.cells.map(c=>c[0]+","+c[1])),has=(r,c)=>cs.has(r+","+c);
+  let fill="",edge="";
+  for(const[r,c]of p.cells){
+    fill+=`<rect x="${c*cell}" y="${r*cell}" width="${cell}" height="${cell}" fill="${p.color}" stroke="rgba(0,0,0,.13)" stroke-width="1"/>`;
+    const x=c*cell,y=r*cell;
+    if(!has(r-1,c))edge+=`<line class="pc-edge" x1="${x}" y1="${y}" x2="${x+cell}" y2="${y}"/>`;
+    if(!has(r+1,c))edge+=`<line class="pc-edge" x1="${x}" y1="${y+cell}" x2="${x+cell}" y2="${y+cell}"/>`;
+    if(!has(r,c-1))edge+=`<line class="pc-edge" x1="${x}" y1="${y}" x2="${x}" y2="${y+cell}"/>`;
+    if(!has(r,c+1))edge+=`<line class="pc-edge" x1="${x+cell}" y1="${y}" x2="${x+cell}" y2="${y+cell}"/>`;
+  }
+  const[lr,lc]=p.cells[0];
+  const label=`<text x="${lc*cell+cell/2}" y="${lr*cell+cell/2}" text-anchor="middle" dominant-baseline="central" font-size="${cell*0.36}" font-weight="800" fill="rgba(0,0,0,.5)" font-family="Noto Sans KR,sans-serif">${p.name}</text>`;
+  const ew=cell>40?2.6:2;
+  return `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" style="overflow:visible"><g>${fill}${label}<g stroke="#222" stroke-width="${ew}" stroke-linecap="round">${edge}</g></g></svg>`;
+}
+function pieceCellSize(p){return p.placed?CELL:TRAY_CELL;}
+function ensureEl(p){
+  let el=els[p.id];
+  if(!el){el=document.createElement("div");el.className="piece";el.dataset.id=p.id;document.body.appendChild(el);els[p.id]=el;attachDrag(el,p);}
+  el.innerHTML=svgMarkup(p,pieceCellSize(p));
+  el.classList.toggle("selected",selected===p.id);
+  el.classList.toggle("locked",!!p.locked);
+  return el;
+}
+function renderPiece(p){const el=ensureEl(p);el.style.left=p.x+"px";el.style.top=p.y+"px";}
+function renderAll(){pieces.forEach(renderPiece);}
+const brect=()=>boardSvg.getBoundingClientRect();
+const trect=()=>document.getElementById("tray").getBoundingClientRect();
+const SX=()=>window.scrollX,SY=()=>window.scrollY;
+function trayGrid(){ return pieceMode===12 ? {cols:4,rows:3} : {cols:4,rows:2}; }
+function layoutTray(){
+  const tr=trect(),{cols,rows}=trayGrid(),cw=tr.width/cols,ch=tr.height/rows;
+  pieces.forEach((p,i)=>{
+    if(p.placed)return;
+    const gc=i%cols,gr=Math.floor(i/cols),{h,w}=dim(p.cells),pw=w*TRAY_CELL,ph=h*TRAY_CELL;
+    p.x=tr.left+SX()+gc*cw+(cw-pw)/2;
+    p.y=tr.top +SY()+gr*ch+(ch-ph)/2;
+  });
+  renderAll();
+}
+function attachDrag(el,p){
+  let sx,sy,ox,oy,moved;
+  function down(e){
+    if(p.locked){return;}  // 힌트로 고정된 조각은 움직일 수 없음
+    e.preventDefault();e.stopPropagation();
+    selectPiece(p.id);document.body.appendChild(el);el.classList.add("dragging");
+    document.getElementById("mini-tools").classList.remove("show"); // 드래그 중 숨김
+    const pt=getPt(e);
+    const rect=el.getBoundingClientRect();
+    const fracX=(pt.x-(rect.left+SX()))/rect.width;
+    const fracY=(pt.y-(rect.top +SY()))/rect.height;
+    el.innerHTML=svgMarkup(p,CELL);
+    const {h,w}=dim(p.cells);
+    ox=pt.x-fracX*w*CELL; oy=pt.y-fracY*h*CELL;
+    p.x=ox;p.y=oy;renderPosOnly(el,p);
+    sx=pt.x;sy=pt.y;moved=false;
+    window.addEventListener("pointermove",move);window.addEventListener("pointerup",up);
+  }
+  function move(e){const pt=getPt(e),dx=pt.x-sx,dy=pt.y-sy;if(Math.abs(dx)>3||Math.abs(dy)>3)moved=true;p.x=ox+dx;p.y=oy+dy;renderPosOnly(el,p);}
+  function up(e){
+    el.classList.remove("dragging");
+    window.removeEventListener("pointermove",move);window.removeEventListener("pointerup",up);
+    if(!moved){ensureEl(p);renderPiece(p);updateMiniTools();return;}
+    settle(p);checkAuto();updateMiniTools();
+  }
+  el.addEventListener("pointerdown",down);
+  el.addEventListener("dblclick",ev=>{ev.preventDefault();selectPiece(p.id);transformSel(rotR);});
+}
+function renderPosOnly(el,p){el.style.left=p.x+"px";el.style.top=p.y+"px";}
+const getPt=e=>({x:e.clientX+SX(),y:e.clientY+SY()});
+function settle(p){
+  const br=brect();
+  const relX=p.x-(br.left+SX()),relY=p.y-(br.top+SY()),{h,w}=dim(p.cells);
+  const cx=relX+w*CELL/2,cy=relY+h*CELL/2;
+  const onBoard=cx>=0&&cx<=COLS*CELL&&cy>=0&&cy<=ROWS*CELL;
+  if(!onBoard){returnToTray(p);return;}
+  if(mode==="free"){p.placed=true;p.boardRow=null;p.boardCol=null;ensureEl(p);renderPiece(p);return;}
+  let col=Math.round(relX/CELL),row=Math.round(relY/CELL),place=null;
+  if(canPlace(p,row,col))place={row,col};else place=findNear(p,row,col);
+  if(place){p.placed=true;p.boardRow=place.row;p.boardCol=place.col;p.x=br.left+SX()+place.col*CELL;p.y=br.top+SY()+place.row*CELL;ensureEl(p);renderPiece(p);}
+  else{p.placed=true;p.boardRow=null;p.boardCol=null;ensureEl(p);renderPiece(p);}
+}
+function returnToTray(p){
+  p.placed=false;p.boardRow=null;p.boardCol=null;
+  const idx=pieces.indexOf(p),tr=trect(),{cols,rows}=trayGrid(),cw=tr.width/cols,ch=tr.height/rows;
+  const gc=idx%cols,gr=Math.floor(idx/cols),{h,w}=dim(p.cells),pw=w*TRAY_CELL,ph=h*TRAY_CELL;
+  p.x=tr.left+SX()+gc*cw+(cw-pw)/2;p.y=tr.top+SY()+gr*ch+(ch-ph)/2;
+  ensureEl(p);renderPiece(p);
+  if(recovered && !isSolved()){ recovered=false; drawBoard(); }
+}
+function occupied(except){
+  const o=new Set();
+  for(const q of pieces){if(q.id===except.id||!q.placed||q.boardRow==null)continue;for(const[r,c]of q.cells)o.add((q.boardRow+r)+","+(q.boardCol+c));}
+  return o;
+}
+function canPlace(p,row,col){
+  const o=occupied(p);
+  for(const[r,c]of p.cells){
+    const rr=row+r,cc=col+c;
+    if(rr<0||rr>=ROWS||cc<0||cc>=COLS)return false;
+    if(cellDate(rr,cc)===null)return false;
+    if(o.has(rr+","+cc))return false;
+  }
+  return true;
+}
+function findNear(p,row,col){
+  for(let rad=1;rad<=2;rad++)for(let dr=-rad;dr<=rad;dr++)for(let dc=-rad;dc<=rad;dc++)if(canPlace(p,row+dr,col+dc))return{row:row+dr,col:col+dc};
+  return null;
+}
+function selectPiece(id){
+  selected=id;
+  pieces.forEach(p=>{const e=els[p.id];if(e)e.classList.toggle("selected",p.id===id);});
+  const has=!!id;
+  ["btn-rotate","btn-flip","btn-return"].forEach(b=>document.getElementById(b).disabled=!has);
+  document.getElementById("sel-hint").textContent=has?`선택: ${id} 조각 — 조각 위 버튼이나 오른쪽 버튼으로 회전·뒤집기`:"조각을 누르면 조각 위에 회전·뒤집기 버튼이 나타나요";
+  updateMiniTools();
+}
+/* 조각 위 미니 툴바 위치/표시 갱신 */
+function updateMiniTools(){
+  const mt=document.getElementById("mini-tools");
+  if(!selected){mt.classList.remove("show");return;}
+  const p=pieces.find(x=>x.id===selected);
+  if(!p){mt.classList.remove("show");return;}
+  const el=els[p.id];
+  if(!el){mt.classList.remove("show");return;}
+  mt.classList.add("show");
+  const r=el.getBoundingClientRect();
+  // 툴바를 조각 바로 위 중앙에 배치
+  const mtRect=mt.getBoundingClientRect();
+  let left=r.left+r.width/2-mtRect.width/2;
+  let top=r.top-mtRect.height-12;
+  // 화면 위로 넘치면 조각 아래로
+  if(top<6){ top=r.bottom+12; mt.classList.add("below"); } else { mt.classList.remove("below"); }
+  // 좌우 클램프
+  left=Math.max(6,Math.min(innerWidth-mtRect.width-6,left));
+  mt.style.left=left+"px";
+  mt.style.top=top+"px";
+}
+function transformSel(fn){
+  if(!selected)return;
+  const p=pieces.find(x=>x.id===selected);
+
+  // 보드에 칸맞춤(snap)되어 있는 경우: 같은 칸 위치 기준으로 모양만 회전/뒤집기
+  if(p.placed && p.boardRow!=null){
+    const oldCells=p.cells;
+    const newCells=fn(p.cells);
+    // 회전 기준점: 조각의 첫 셀(앵커)이 가리키던 보드 칸을 유지
+    // oldCells[0]가 (boardRow,boardCol) 위치였으므로, newCells에서도 동일 보드칸에 첫 셀이 오도록 보정
+    // newCells는 정규화돼 있어 최소좌표가 (0,0). 앵커 보존을 위해 두 모양의 무게중심 차이로 보정한다.
+    const center=cs=>{
+      const h=Math.max(...cs.map(c=>c[0]))+1, w=Math.max(...cs.map(c=>c[1]))+1;
+      return [h/2,w/2];
+    };
+    const[oh,ow]=center(oldCells), [nh,nw]=center(newCells);
+    let nr=Math.round(p.boardRow+(oh-nh));
+    let nc=Math.round(p.boardCol+(ow-nw));
+    // 보드 안으로 클램프
+    const nd=dim(newCells);
+    nr=Math.max(0,Math.min(ROWS-nd.h,nr));
+    nc=Math.max(0,Math.min(COLS-nd.w,nc));
+    // 다른 조각/빈칸과 겹치면 주변 유효 위치 탐색
+    const trial={...p,cells:newCells};
+    let target=null;
+    if(canPlaceCells(p,newCells,nr,nc)) target={row:nr,col:nc};
+    else target=findNearCells(p,newCells,nr,nc);
+    p.cells=newCells;
+    if(target){
+      p.boardRow=target.row; p.boardCol=target.col;
+      const br=brect();
+      p.x=br.left+SX()+target.col*CELL; p.y=br.top+SY()+target.row*CELL;
+    }else{
+      // 둘 자리가 없으면 현재 칸 그대로 두되 보드 위 자유 상태로
+      const br=brect();
+      p.x=br.left+SX()+nc*CELL; p.y=br.top+SY()+nr*CELL;
+      p.boardRow=nr; p.boardCol=nc;
+    }
+    ensureEl(p); renderPiece(p); checkAuto(); updateMiniTools();
+    return;
+  }
+
+  // 보드 위 자유배치(free) 또는 트레이: 화면 중심을 유지하며 모양만 변경
+  const cell=pieceCellSize(p), before=dim(p.cells);
+  const cx=p.x+before.w*cell/2, cy=p.y+before.h*cell/2;
+  p.cells=fn(p.cells);
+  const after=dim(p.cells);
+  p.x=cx-after.w*cell/2; p.y=cy-after.h*cell/2;
+  ensureEl(p); renderPiece(p);
+  checkAuto(); updateMiniTools();
+}
+// 특정 cells 모양을 (row,col)에 놓을 수 있는지
+function canPlaceCells(p,cells,row,col){
+  const o=occupied(p);
+  for(const[r,c]of cells){
+    const rr=row+r,cc=col+c;
+    if(rr<0||rr>=ROWS||cc<0||cc>=COLS)return false;
+    if(cellDate(rr,cc)===null)return false;
+    if(o.has(rr+","+cc))return false;
+  }
+  return true;
+}
+function findNearCells(p,cells,row,col){
+  for(let rad=1;rad<=3;rad++)
+    for(let dr=-rad;dr<=rad;dr++)for(let dc=-rad;dc<=rad;dc++)
+      if(canPlaceCells(p,cells,row+dr,col+dc))return{row:row+dr,col:col+dc};
+  return null;
+}
+function isSolved(){
+  const cover={};let overlap=false;
+  for(const p of pieces){
+    if(!p.placed||p.boardRow==null)continue;
+    for(const[r,c]of p.cells){const rr=p.boardRow+r,cc=p.boardCol+c;if(rr<0||rr>=ROWS||cc<0||cc>=COLS)return false;const k=rr+","+cc;cover[k]=(cover[k]||0)+1;if(cover[k]>1)overlap=true;}
+  }
+  if(overlap)return false;
+  for(let r=0;r<ROWS;r++)for(let c=0;c<COLS;c++){
+    const d=cellDate(r,c),cvd=!!cover[r+","+c];
+    if(d===null){ if(cvd)return false; }
+    else if(d===targetDate){ if(cvd)return false; }
+    else { if(!cvd)return false; }
+  }
+  return true;
+}
+function checkAuto(){
+  if(mode==="snap"&&isSolved()){ win(); }
+  else if(recovered && !isSolved()){ recovered=false; drawBoard(); } // 조각을 다시 움직이면 날짜가 사라짐
+}
+function win(){
+  if(won)return;
+  won=true; recovered=true;
+  drawBoard();                       // 목표 칸에 숫자가 '되찾기'되어 나타남
+  showToast(`${targetDate}일을 되찾았어요! 🎉`);
+  confetti();
+  setTimeout(()=>{won=false;},2600); // 토스트/중복방지용 플래그만 해제 (숫자는 recovered로 유지)
+}
+const toastEl=document.getElementById("toast");
+function showToast(msg,warn){toastEl.textContent=msg;toastEl.classList.toggle("warn",!!warn);toastEl.classList.add("show");setTimeout(()=>toastEl.classList.remove("show"),2000);}
+const cv=document.getElementById("confetti"),cx2=cv.getContext("2d");
+function rs(){cv.width=innerWidth;cv.height=innerHeight;}rs();addEventListener("resize",rs);
+function confetti(){
+  const cols=["#FFC93C","#54B473","#EF5B52","#4A90E2","#A86BE0","#FF9966","#34B3D4"],ps=[];
+  for(let i=0;i<170;i++)ps.push({x:innerWidth/2+(Math.random()-.5)*240,y:innerHeight*0.18,vx:(Math.random()-.5)*10,vy:Math.random()*-9-3,g:.24+Math.random()*.1,s:6+Math.random()*8,c:cols[i%cols.length],rot:Math.random()*7,vr:(Math.random()-.5)*.35});
+  const t0=performance.now();
+  (function loop(now){
+    cx2.clearRect(0,0,cv.width,cv.height);let alive=false;
+    for(const p of ps){p.vy+=p.g;p.x+=p.vx;p.y+=p.vy;p.rot+=p.vr;if(p.y<cv.height+20)alive=true;cx2.save();cx2.translate(p.x,p.y);cx2.rotate(p.rot);cx2.fillStyle=p.c;cx2.fillRect(-p.s/2,-p.s/2,p.s,p.s*.62);cx2.restore();}
+    if(alive&&now-t0<3600)requestAnimationFrame(loop);else cx2.clearRect(0,0,cv.width,cv.height);
+  })(t0);
+}
+const dg=document.getElementById("date-grid");
+function buildDates(){
+  let s="";
+  for(let d=1;d<=31;d++)s+=`<button data-date="${d}" class="${d===27?'today':''} ${d===targetDate?'on':''}">${d}</button>`;
+  dg.innerHTML=s;
+  dg.querySelectorAll("button").forEach(b=>b.addEventListener("click",()=>setTarget(+b.dataset.date)));
+}
+function setTarget(d){targetDate=d;won=false;recovered=false;document.getElementById("status").innerHTML=`목표 &nbsp;${d}일`;buildDates();drawBoard();checkAuto();}
+document.getElementById("mode-group").addEventListener("click",e=>{
+  const b=e.target.closest("[data-mode]");if(!b)return;
+  mode=b.dataset.mode;
+  document.querySelectorAll("#mode-group .seg").forEach(s=>s.classList.toggle("on",s===b));
+  if(mode==="snap"){pieces.forEach(p=>{if(p.placed&&p.boardRow==null)settle(p);});checkAuto();}
+});
+document.getElementById("count-group").addEventListener("click",e=>{
+  const b=e.target.closest("[data-count]");if(!b)return;
+  const next=+b.dataset.count;
+  if(next===pieceMode)return;
+  pieceMode=next;
+  document.querySelectorAll("#count-group .seg").forEach(s=>s.classList.toggle("on",s===b));
+  // 트레이 안내 문구 갱신
+  document.querySelector(".tray-title").textContent = pieceMode===12
+    ? "펜토미노 12조각 — 이 중 6조각을 골라 덮어 보세요 (1조각도 안 남아요!)"
+    : "펜토미노 7조각 — 끌어다 달력판에 놓으세요 (6조각이면 충분해요)";
+  won=false; selectPiece(null); document.getElementById("mini-tools").classList.remove("show");
+  computeSizes(); initPieces();
+});
+document.getElementById("btn-rotate").addEventListener("click",()=>transformSel(rotR));
+document.getElementById("btn-flip").addEventListener("click",()=>transformSel(flipH));
+document.getElementById("btn-return").addEventListener("click",()=>{if(selected)returnToTray(pieces.find(x=>x.id===selected));});
+document.getElementById("btn-reset").addEventListener("click",()=>{
+  won=false; selectPiece(null); document.getElementById("mini-tools").classList.remove("show");
+  if(missionMode && lastMissionDate!=null){
+    // 미션 중: 힌트 2조각은 그대로 두고, 나머지 조각만 트레이로 되돌림
+    const hintNames=new Set(pieces.filter(p=>p.locked).map(p=>p.id));
+    pieces.forEach(p=>{
+      if(hintNames.has(p.id)) return;            // 힌트는 유지
+      // 원래 모양으로 복원 후 트레이로
+      p.cells=norm(PIECES[p.id].cells.map(c=>[...c]));
+      p.placed=false; p.boardRow=null; p.boardCol=null;
+    });
+    layoutTray();
+    recovered=false; drawBoard();
+    pieces.filter(p=>p.locked).forEach(renderPiece); // 힌트 위치 유지 렌더
+  }else{
+    initPieces(); buildDates();
+  }
+});
+document.getElementById("btn-today").addEventListener("click",()=>setTarget(27));
+document.getElementById("btn-check").addEventListener("click",()=>{isSolved()?win():showToast("아직이에요 · 한 칸만 남기고 모두 덮어 보세요",true);});
+
+/* ===== 교사 출제 모드 ===== */
+let lastMissionDate=null;
+function startMission(){
+  // 직전과 다른 미션을 우선 선택
+  let pool=MISSIONS;
+  if(MISSIONS.length>1 && lastMissionDate!=null) pool=MISSIONS.filter(m=>m.date!==lastMissionDate);
+  const m=pool[Math.floor(Math.random()*pool.length)];
+  lastMissionDate=m.date;
+  missionMode=true; won=false;
+  // 7조각 모드 강제(미션은 7조각 기준)
+  pieceMode=7;
+  document.querySelectorAll("#count-group .seg").forEach(s=>s.classList.toggle("on",s.dataset.count==="7"));
+  setTarget(m.date);   // 목표 날짜 세팅 + 보드 다시 그림
+  // 조각 초기화
+  selectPiece(null); document.getElementById("mini-tools").classList.remove("show");
+  Object.keys(els).forEach(id=>{ if(els[id]){els[id].remove(); delete els[id];} });
+  PIECES=PIECES7; NAMES=Object.keys(PIECES);
+  pieces=NAMES.map(name=>({id:name,name,color:PIECES[name].color,cells:norm(PIECES[name].cells.map(c=>[...c])),x:0,y:0,placed:false,boardRow:null,boardCol:null,locked:false}));
+  layoutTray();
+  // 힌트 2조각을 보드에 고정 배치
+  const br=brect();
+  const hintNames=new Set();
+  for(const h of m.hints){
+    const p=pieces.find(x=>x.id===h.name);
+    if(!p) continue;
+    p.cells=h.ori.map(c=>[c[0],c[1]]);
+    p.placed=true; p.boardRow=h.row; p.boardCol=h.col; p.locked=true;
+    p.x=br.left+SX()+h.col*CELL; p.y=br.top+SY()+h.row*CELL;
+    hintNames.add(h.name);
+  }
+  renderAll();
+  document.getElementById("mission-hint").innerHTML =
+    `<b style="color:#9a5a00;">${m.date}일</b>을 되찾아라! 힌트 2조각(점선)은 고정 · 나머지 4조각을 놓으세요`;
+}
+function clearMission(){
+  missionMode=false; lastMissionDate=null;
+  pieces.forEach(p=>p.locked=false);
+  document.getElementById("mission-hint").textContent="랜덤 날짜 + 힌트 2조각이 깔려요 · 모둠이 나머지 4조각을 완성";
+  selectPiece(null); initPieces();
+}
+document.getElementById("btn-mission").addEventListener("click",startMission);
+document.getElementById("btn-mission-clear").addEventListener("click",clearMission);
+/* 조각 위 미니 툴바 버튼 */
+document.getElementById("mini-tools").addEventListener("pointerdown",e=>{
+  const b=e.target.closest(".mt-btn"); if(!b)return;
+  e.preventDefault(); e.stopPropagation();
+  const act=b.dataset.act;
+  if(act==="rotL")transformSel(rotL);
+  else if(act==="rotR")transformSel(rotR);
+  else if(act==="flipH")transformSel(flipH);
+  else if(act==="flipV")transformSel(flipV);
+  else if(act==="return"){if(selected){returnToTray(pieces.find(x=>x.id===selected));selectPiece(null);}}
+});
+document.body.addEventListener("pointerdown",e=>{if(!e.target.closest(".piece")&&!e.target.closest("button")&&!e.target.closest(".seg")&&!e.target.closest(".mini-tools")){selectPiece(null);}});
+function computeSizes(){
+  const availH=innerHeight*0.66,availW=innerWidth>920?innerWidth*0.5:innerWidth*0.92;
+  CELL=Math.max(48,Math.min(104,Math.floor(Math.min(availH/ROWS,availW/COLS))));
+  TRAY_CELL=Math.max(20,Math.min(30,Math.floor(CELL*0.36)));
+  if(pieceMode===12) TRAY_CELL=Math.max(15,Math.floor(TRAY_CELL*0.72));
+}
+function boot(){computeSizes();drawBoard();buildDates();initPieces();selectPiece(null);}
+let rt=null;
+addEventListener("resize",()=>{clearTimeout(rt);rt=setTimeout(()=>{
+  computeSizes();drawBoard();
+  const br=brect();
+  pieces.forEach(p=>{if(p.placed&&p.boardRow!=null){p.x=br.left+SX()+p.boardCol*CELL;p.y=br.top+SY()+p.boardRow*CELL;}ensureEl(p);});
+  layoutTray();pieces.filter(p=>p.placed).forEach(renderPiece);
+  updateMiniTools();
+},150);});
+window.addEventListener("load",()=>{boot();requestAnimationFrame(()=>{layoutTray();});});
+
+/* 시작 인트로: 3.2초 후 자동으로 사라지고, 그 전에 화면을 누르면 즉시 사라짐 */
+(function(){
+  const intro=document.getElementById("intro");
+  let done=false;
+  function dismiss(){
+    if(done)return; done=true;
+    intro.classList.add("hide");
+    setTimeout(()=>{ intro.style.display="none"; },750);
+  }
+  intro.addEventListener("pointerdown",dismiss);
+  setTimeout(dismiss,3200);
+})();
+</script>
+</body>
+</html>
